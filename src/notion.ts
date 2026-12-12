@@ -288,11 +288,22 @@ export async function queryDatabase(
   };
 }
 
-/** Ticks a page's checkbox property (its 是否完成) in Notion. */
-export async function setPageDone(token: string, pageId: string, property: string): Promise<void> {
-  if (!property) return;
+/** A Notion date value for a NextTodo date and optional time: date-only stays `YYYY-MM-DD`; a time carries
+ * the device's UTC offset so it round-trips back to the same local time. */
+export function toNotionDate(date: string, time: string): string | null {
+  if (!date) return null;
+  if (!time) return date;
+  const offsetMin = -new Date(`${date}T${time}:00`).getTimezoneOffset();
+  const sign = offsetMin >= 0 ? "+" : "-";
+  const abs = Math.abs(offsetMin);
+  return `${date}T${time}:00${sign}${pad2(Math.floor(abs / 60))}:${pad2(abs % 60)}`;
+}
+
+/** Patches some of a page's properties (dates, a checkbox, ...) in Notion. */
+export async function patchPageProperties(token: string, pageId: string, properties: Record<string, unknown>): Promise<void> {
+  if (Object.keys(properties).length === 0) return;
   await notionFetch<unknown>(`/pages/${pageId}`, token, {
     method: "PATCH",
-    body: JSON.stringify({ properties: { [property]: { checkbox: true } } }),
+    body: JSON.stringify({ properties }),
   });
 }

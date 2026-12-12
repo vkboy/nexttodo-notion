@@ -1,4 +1,5 @@
 // The plugin's page: the connected Notion database's rows, opened in Notion or imported as tasks.
+// Importing takes only unfinished pages; opening the page also pulls Notion's start/end back into tasks.
 import "./style.css";
 import type { Badge, PluginOp } from "@nexttodo/plugin";
 import { formatDateTime, getDatabase, queryDatabase, readConfig, saveMapping, say, splitDateTime, type DatabaseInfo, type Mapping, type NotionPage } from "./notion";
@@ -85,7 +86,7 @@ function render() {
   setHeader(db?.title || s.pageTitle, s.count(pages.length), true);
   refreshBtn.textContent = s.refresh;
   importAllBtn.textContent = s.importAll;
-  importAllBtn.toggleAttribute("disabled", pages.every((page) => taskOf(page.id)));
+  importAllBtn.toggleAttribute("disabled", pages.every((page) => page.done || taskOf(page.id)));
   if (pages.length === 0) {
     listEl.replaceChildren(emptyState("circle", s.emptyTitle));
     return;
@@ -105,16 +106,31 @@ function rowEl(page: NotionPage): HTMLElement {
   span.slot = "sub";
   span.textContent = parts.join(" · ");
   el.append(span);
+
   const taskId = taskOf(page.id);
   const end = document.createElement("div");
   end.slot = "end";
   const button = document.createElement("nt-button");
-  button.setAttribute("variant", taskId ? "text" : "tonal");
-  button.textContent = taskId ? s.open : s.importOne;
-  button.addEventListener("click", (event) => {
-    event.stopPropagation();
-    void (taskId ? nt.ui.open(taskId) : importPages([page]));
-  });
+  if (taskId) {
+    button.setAttribute("variant", "text");
+    button.textContent = s.open;
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      void nt.ui.open(taskId);
+    });
+  } else if (page.done) {
+    button.setAttribute("variant", "text");
+    button.setAttribute("disabled", "");
+    button.textContent = s.doneLabel;
+    button.addEventListener("click", (event) => event.stopPropagation());
+  } else {
+    button.setAttribute("variant", "tonal");
+    button.textContent = s.importOne;
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      void importPages([page]);
+    });
+  }
   end.append(button);
   el.append(end);
   if (page.url) {
@@ -124,9 +140,42 @@ function rowEl(page: NotionPage): HTMLElement {
   return el;
 }
 
+/** Pulls Notion's start/end into imported tasks whose times differ, so changes made in Notion come here. */
+async function syncFromNotion(collected: NotionPage[]) {
+  if (!config.mapping.start && !config.mapping.end) return;
+  const tasks = (await nt.data()).tasks;
+  const byId = new Map(tasks.map((task) => [task.id, task] as const));
+  const ops: PluginOp[] = [];
+  for (const page of collected) {
+    const taskId = ledger[page.id];
+    if (!taskId) continue;
+    const task = byId.get(taskId);
+    if (!task) continue;
+    const op: PluginOp = { op: "task.update", id: taskId };
+    let changed = false;
+    if (config.mapping.start) {
+      const next = splitDateTime(page.start);
+      if ((task.start ?? "") !== next.date || (task.start_time ?? "") !== next.time) {
+        op.start = next.date ? next.date : null;
+        op.start_time = next.date && next.time ? next.time : null;
+        changed = true;
+      }
+    }
+    if (config.mapping.end) {
+      const next = splitDateTime(page.end);
+      if ((task.due?.date ?? "") !== next.date || (task.due?.time ?? "") !== next.time) {
+        op.due = next.date ? (next.time ? { date: next.date, time: next.time } : { date: next.date }) : null;
+        changed = true;
+      }
+    }
+    if (changed) ops.push(op);
+  }
+  if (ops.length > 0) await nt.apply(ops);
+}
+
 async function importPages(toImport: NotionPage[]) {
   const s = say();
-  const fresh = toImport.filter((page) => !taskOf(page.id));
+  const fresh = toImport.filter((page) => !page.done && !taskOf(page.id));
   if (fresh.length === 0) {
     await nt.ui.toast(s.nothingToImport);
     return;
@@ -143,10 +192,6 @@ async function importPages(toImport: NotionPage[]) {
     }
     const end = splitDateTime(page.end);
     if (end.date) op.due = end.time ? { date: end.date, time: end.time } : { date: end.date };
-    if (page.done) {
-      op.done = true;
-      op.done_at = Date.now();
-    }
     if (page.url) op.description = page.url;
     ops.push(op);
     created.push([page.id, id]);
@@ -192,6 +237,7 @@ async function load() {
       cursor = result.nextCursor;
     }
     pages = collected;
+    await syncFromNotion(collected);
     alive = new Set((await nt.data()).tasks.map((task) => task.id));
     view = { kind: "list" };
     render();
