@@ -2,7 +2,7 @@
 # them. The tag's message is what is new, which NextTodo shows.
 #
 # The plugin package is built and committed at dist/plugin.zip (the build needs platform-native tooling, so it
-# is produced locally and attached here). This workflow only publishes it as the release's asset.
+# is produced locally and attached here). This workflow publishes it as the release's asset.
 name: Release
 
 on:
@@ -20,7 +20,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # Checkout leaves the tag without its message; fetch it so the release notes come from the tag.
+      - run: git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
       - name: Create release
-        run: gh release create "$GITHUB_REF_NAME" dist/plugin.zip --verify-tag --notes-from-tag
+        run: gh release create "$GITHUB_REF_NAME" dist/plugin.zip --verify-tag --title "$GITHUB_REF_NAME" --notes-from-tag
         env:
           GH_TOKEN: ${{ github.token }}
