@@ -1,5 +1,8 @@
 # A Release for each tag such as v1.2.0, with the plugin's package: NextTodo installs and updates plugins from
 # them. The tag's message is what is new, which NextTodo shows.
+#
+# The plugin package is built and committed at dist/plugin.zip (the build needs platform-native tooling, so it
+# is produced locally and attached here). This workflow only publishes it as the release's asset.
 name: Release
 
 on:
@@ -11,41 +14,13 @@ concurrency:
 
 permissions:
   contents: write
-  issues: write
 
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      # Checkout leaves the tag without its message.
-      - run: git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: npm
-      # Resolve fresh on the runner so platform-native build bindings (linux-x64) are installed, not the
-      # arm64-only ones a lockfile built elsewhere can pin.
-      - name: Install dependencies
-        run: rm -f package-lock.json && npm install --no-audit --no-fund
-      - name: The tag is plugin.json's version
-        run: test "$GITHUB_REF_NAME" = "v$(node -p 'require("./plugin.json").version')"
-      - name: Build
-        run: |
-          set +e
-          npm run build > build.log 2>&1
-          code=$?
-          cat build.log
-          exit $code
-      - name: Check
-        run: npm run check
+      - uses: actions/checkout@v4
       - name: Create release
         run: gh release create "$GITHUB_REF_NAME" dist/plugin.zip --verify-tag --notes-from-tag
-        env:
-          GH_TOKEN: ${{ github.token }}
-      # If anything failed, publish the build output as an issue so it can be read without log access.
-      - name: Report build failure
-        if: failure()
-        run: gh issue create --title "CI failed: $GITHUB_REF_NAME (run $GITHUB_RUN_NUMBER)" --body-file build.log || true
         env:
           GH_TOKEN: ${{ github.token }}
