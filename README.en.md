@@ -1,6 +1,6 @@
 # Notion Database
 
-Connect a database from Notion, import only **unfinished** pages; keep NextTodo's **start time / due date** in sync with Notion's **start / due** both ways; and write completion back to Notion's **completed** checkbox.
+Connect a database from Notion: **unfinished** pages are auto-imported as NextTodo tasks (with **start / due** times); a task's **start/due** sync with Notion **both ways automatically**; completion is written back to Notion. The page shows only unfinished pages, with finished ones **collapsed** below.
 
 ## Setup
 
@@ -10,23 +10,21 @@ Connect a database from Notion, import only **unfinished** pages; keep NextTodo'
 
 ## Use
 
-- Open "Settings → Plugins → Notion Database", enter the token and database link, and click "Test connection".
-- Once connected, in "Fields" choose the properties for **Name** (title), **Start time** (date), **End time** (date) and **Completed** (checkbox).
-- On the "Notion Database" page, browse rows: tap one to open its Notion page; only **unfinished** pages show "Import", finished ones show "Done"; "Import all" imports every unfinished page not imported yet.
-
-## Two-way sync
-
-- **NextTodo → Notion**: change an imported task's start or due time in NextTodo, and the plugin's background writes it to the matching Notion field; completing the task ticks Notion's "completed" checkbox.
-- **Notion → NextTodo**: after changing start/due in Notion, open or "Refresh" the "Notion Database" page to pull those changes back into the imported tasks.
+- Open "Settings → Plugins → Notion Database", enter the token and database link, click "Test connection", and in "Fields" choose **Name** (title), **Start time** (date), **End time** (date), **Completed** (checkbox).
+- Once configured, the plugin's background will:
+  - **auto-import** unfinished Notion pages as NextTodo tasks, with start and due times;
+  - **auto-sync** changes made in Notion (start/due) into imported tasks about every 2 minutes;
+  - write back to Notion when you change a task's start/due or complete it.
+- The "Notion Database" page lists only unfinished pages; tap a row to open Notion; tap "Done (N)" to expand or collapse finished pages.
 
 ## Permissions
 
-- read: read database rows, tell whether imported tasks still exist, and receive task change events.
-- write: create NextTodo tasks from Notion pages, and apply Notion's changes back to tasks.
-- network: connect to `api.notion.com` to read the database and write back on time changes or completion.
+- read: read database rows, tell whether imported tasks still exist, receive task change events.
+- write: auto-create tasks and apply Notion's changes back to tasks.
+- network: connect to `api.notion.com` to read the database and write back on time changes/completion.
 
 ## Notes
 
-- The integration token is stored in the plugin's own data, synced across your NextTodo devices, and used only to call `api.notion.com`.
-- Writing back to Notion runs in the plugin's background while NextTodo is open. Updating to the version with a background asks you to approve the new capability once.
-- Importing writes the Notion page link into the task's description, so you can get back to the source.
+- The integration token is stored in the plugin's own data, synced across your NextTodo devices, used only to call `api.notion.com`.
+- Auto-import/sync runs in the plugin's background while NextTodo is open; updating to the version with a background asks you to approve the new capability once.
+- Imported once only: a page already imported (or a task you deleted) is never re-created. Importing writes the source Notion link into the task description.

@@ -1,11 +1,11 @@
 {
   "name": { "zh": "Notion 数据库", "en": "Notion Database" },
   "description": {
-    "zh": "连接 Notion 中指定的数据库，只导入未完成的条目；事项的开始时间、截止时间与 Notion 双向同步，完成后回写 Notion",
-    "en": "Connect a database in Notion, import only unfinished pages; keep start and due in sync with Notion both ways, and write completion back to Notion"
+    "zh": "连接 Notion 数据库：自动导入未完成的条目（含开始/截止时间）为事项，开始/截止双向同步，完成后回写 Notion；已完成的条目折叠显示",
+    "en": "Connect a Notion database: auto-import unfinished pages (with start/due) as tasks, keep start/due in sync both ways, write completion back to Notion; finished pages are collapsible"
   },
   "author": { "name": "NextTodo" },
-  "version": "1.0.2",
+  "version": "1.0.3",
   "api": "1.0",
   "categories": ["integration"],
   "icon": "icon.svg",
@@ -13,7 +13,7 @@
   "permissions": ["read", "write", "network"],
   "network": ["api.notion.com"],
   "network_reason": {
-    "zh": "读取数据库条目；在你修改开始/截止时间或完成事项时写回 Notion",
+    "zh": "读取数据库条目，并在你修改开始/截止时间或完成事项时写回 Notion",
     "en": "Read the database and write back to Notion when you change start/due times or complete a task"
   },
   "pages": [

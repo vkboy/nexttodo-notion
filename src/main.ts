@@ -1,8 +1,8 @@
-// The plugin's page: the connected Notion database's rows, opened in Notion or imported as tasks.
-// Importing takes only unfinished pages; opening the page also pulls Notion's start/end back into tasks.
+// The plugin's page: the connected Notion database's rows. Unfinished pages are imported as tasks by the
+// plugin's background; finished ones are folded away below.
 import "./style.css";
 import type { Badge, PluginOp } from "@nexttodo/plugin";
-import { formatDateTime, getDatabase, queryDatabase, readConfig, saveMapping, say, splitDateTime, type DatabaseInfo, type Mapping, type NotionPage } from "./notion";
+import { createTaskOp, formatDateTime, getDatabase, queryDatabase, readConfig, saveMapping, say, type DatabaseInfo, type Mapping, type NotionPage } from "./notion";
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 
@@ -28,6 +28,7 @@ let pages: NotionPage[] = [];
 let ledger: Record<string, string> = {};
 let alive = new Set<string>();
 let view: View = { kind: "loading" };
+let showDone = false;
 
 /** The plugin's import ledger: Notion page id -> the NextTodo task id it became. */
 async function readLedger(): Promise<Record<string, string>> {
@@ -83,15 +84,30 @@ function render() {
     listEl.replaceChildren(emptyState("triangle-alert", s.errorTitle, view.message));
     return;
   }
-  setHeader(db?.title || s.pageTitle, s.count(pages.length), true);
+  const unfinished = pages.filter((page) => !page.done);
+  const finished = pages.filter((page) => page.done);
+  setHeader(db?.title || s.pageTitle, s.count(unfinished.length), true);
   refreshBtn.textContent = s.refresh;
   importAllBtn.textContent = s.importAll;
-  importAllBtn.toggleAttribute("disabled", pages.every((page) => page.done || taskOf(page.id)));
+  importAllBtn.toggleAttribute("disabled", unfinished.every((page) => taskOf(page.id)));
   if (pages.length === 0) {
     listEl.replaceChildren(emptyState("circle", s.emptyTitle));
     return;
   }
-  listEl.replaceChildren(...pages.map((page) => rowEl(page)));
+  const rows: HTMLElement[] = unfinished.map((page) => rowEl(page));
+  if (finished.length > 0) {
+    const toggle = document.createElement("nt-row");
+    toggle.setAttribute("clickable", "");
+    toggle.setAttribute("chevron", "");
+    toggle.textContent = `${s.doneLabel} (${finished.length})`;
+    toggle.addEventListener("click", () => {
+      showDone = !showDone;
+      render();
+    });
+    rows.push(toggle);
+    if (showDone) for (const page of finished) rows.push(rowEl(page));
+  }
+  listEl.replaceChildren(...rows);
 }
 
 function rowEl(page: NotionPage): HTMLElement {
@@ -140,39 +156,6 @@ function rowEl(page: NotionPage): HTMLElement {
   return el;
 }
 
-/** Pulls Notion's start/end into imported tasks whose times differ, so changes made in Notion come here. */
-async function syncFromNotion(collected: NotionPage[]) {
-  if (!config.mapping.start && !config.mapping.end) return;
-  const tasks = (await nt.data()).tasks;
-  const byId = new Map(tasks.map((task) => [task.id, task] as const));
-  const ops: PluginOp[] = [];
-  for (const page of collected) {
-    const taskId = ledger[page.id];
-    if (!taskId) continue;
-    const task = byId.get(taskId);
-    if (!task) continue;
-    const op: PluginOp = { op: "task.update", id: taskId };
-    let changed = false;
-    if (config.mapping.start) {
-      const next = splitDateTime(page.start);
-      if ((task.start ?? "") !== next.date || (task.start_time ?? "") !== next.time) {
-        op.start = next.date ? next.date : null;
-        op.start_time = next.date && next.time ? next.time : null;
-        changed = true;
-      }
-    }
-    if (config.mapping.end) {
-      const next = splitDateTime(page.end);
-      if ((task.due?.date ?? "") !== next.date || (task.due?.time ?? "") !== next.time) {
-        op.due = next.date ? (next.time ? { date: next.date, time: next.time } : { date: next.date }) : null;
-        changed = true;
-      }
-    }
-    if (changed) ops.push(op);
-  }
-  if (ops.length > 0) await nt.apply(ops);
-}
-
 async function importPages(toImport: NotionPage[]) {
   const s = say();
   const fresh = toImport.filter((page) => !page.done && !taskOf(page.id));
@@ -184,16 +167,7 @@ async function importPages(toImport: NotionPage[]) {
   const created: Array<[string, string]> = [];
   for (const page of fresh) {
     const id = nt.id();
-    const op: PluginOp = { op: "task.create", id, title: page.title || s.untitled };
-    const start = splitDateTime(page.start);
-    if (start.date) {
-      op.start = start.date;
-      if (start.time) op.start_time = start.time;
-    }
-    const end = splitDateTime(page.end);
-    if (end.date) op.due = end.time ? { date: end.date, time: end.time } : { date: end.date };
-    if (page.url) op.description = page.url;
-    ops.push(op);
+    ops.push(createTaskOp(page, s.untitled, id));
     created.push([page.id, id]);
   }
   await nt.apply(ops);
@@ -237,7 +211,6 @@ async function load() {
       cursor = result.nextCursor;
     }
     pages = collected;
-    await syncFromNotion(collected);
     alive = new Set((await nt.data()).tasks.map((task) => task.id));
     view = { kind: "list" };
     render();
@@ -250,6 +223,7 @@ async function load() {
 
 async function refreshAlive() {
   if (view.kind !== "list") return;
+  ledger = await readLedger();
   alive = new Set((await nt.data()).tasks.map((task) => task.id));
   render();
 }

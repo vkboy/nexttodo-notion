@@ -1,6 +1,7 @@
 // The Notion REST client, the plugin's settings in `nt.storage`, and the words the plugin says.
 // The plugin runs in a sandbox and reaches api.notion.com only through its declared `network` permission.
 import "./notion.css";
+import type { PluginOp } from "@nexttodo/plugin";
 
 export const NOTION_VERSION = "2022-06-28";
 const BASE = "https://api.notion.com/v1";
@@ -306,4 +307,19 @@ export async function patchPageProperties(token: string, pageId: string, propert
     method: "PATCH",
     body: JSON.stringify({ properties }),
   });
+}
+
+
+/** The `task.create` op for a Notion page: its title, start and due (from the mapped date properties) and link. */
+export function createTaskOp(page: NotionPage, fallbackTitle: string, id: string): PluginOp {
+  const op: PluginOp = { op: "task.create", id, title: page.title || fallbackTitle };
+  const start = splitDateTime(page.start);
+  if (start.date) {
+    op.start = start.date;
+    if (start.time) op.start_time = start.time;
+  }
+  const end = splitDateTime(page.end);
+  if (end.date) op.due = end.time ? { date: end.date, time: end.time } : { date: end.date };
+  if (page.url) op.description = page.url;
+  return op;
 }
