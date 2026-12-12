@@ -11,6 +11,7 @@ concurrency:
 
 permissions:
   contents: write
+  issues: write
 
 jobs:
   release:
@@ -23,11 +24,28 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm install --no-audit --no-fund
+      # Resolve fresh on the runner so platform-native build bindings (linux-x64) are installed, not the
+      # arm64-only ones a lockfile built elsewhere can pin.
+      - name: Install dependencies
+        run: rm -f package-lock.json && npm install --no-audit --no-fund
       - name: The tag is plugin.json's version
         run: test "$GITHUB_REF_NAME" = "v$(node -p 'require("./plugin.json").version')"
-      - run: npm run build
-      - run: npm run check
-      - run: gh release create "$GITHUB_REF_NAME" dist/plugin.zip --verify-tag --notes-from-tag
+      - name: Build
+        run: |
+          set +e
+          npm run build > build.log 2>&1
+          code=$?
+          cat build.log
+          exit $code
+      - name: Check
+        run: npm run check
+      - name: Create release
+        run: gh release create "$GITHUB_REF_NAME" dist/plugin.zip --verify-tag --notes-from-tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+      # If anything failed, publish the build output as an issue so it can be read without log access.
+      - name: Report build failure
+        if: failure()
+        run: gh issue create --title "CI failed: $GITHUB_REF_NAME (run $GITHUB_RUN_NUMBER)" --body-file build.log || true
         env:
           GH_TOKEN: ${{ github.token }}
