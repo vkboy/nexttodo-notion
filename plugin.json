@@ -1,0 +1,28 @@
+{
+  "name": { "zh": "Notion 数据库", "en": "Notion Database" },
+  "description": {
+    "zh": "连接 Notion 中指定的数据库，浏览其中的条目并导入为事项",
+    "en": "Connect to a database in Notion, browse its pages, and import them as tasks"
+  },
+  "author": { "name": "NextTodo" },
+  "version": "1.0.0",
+  "api": "1.0",
+  "categories": ["integration"],
+  "icon": "icon.svg",
+  "screens": ["phone", "computer"],
+  "permissions": ["read", "write", "network"],
+  "network": ["api.notion.com"],
+  "network_reason": {
+    "zh": "读取你在 Notion 里指定数据库的内容",
+    "en": "Read the contents of the database you specify in Notion"
+  },
+  "pages": [
+    {
+      "id": "database",
+      "title": { "zh": "Notion 数据库", "en": "Notion Database" },
+      "icon": "icon.svg",
+      "file": "index.html"
+    }
+  ],
+  "settings": "settings.html"
+}

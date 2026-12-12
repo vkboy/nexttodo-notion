@@ -1,0 +1,30 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+  </head>
+  <body>
+    <main>
+      <h2 id="settings-title"></h2>
+      <div class="field">
+        <label id="token-label" for="token"></label>
+        <input id="token" type="password" autocomplete="off" spellcheck="false" />
+        <p id="token-hint" class="hint"></p>
+      </div>
+      <div class="field">
+        <label id="database-label" for="database"></label>
+        <input id="database" type="text" autocomplete="off" spellcheck="false" />
+        <p id="database-hint" class="hint"></p>
+      </div>
+      <div id="test-row"><nt-button id="test" variant="tonal"></nt-button></div>
+      <p id="status" class="hint" data-kind="muted"></p>
+      <div id="mapping" hidden>
+        <h2 id="mapping-title"></h2>
+        <div class="mapping-row"><span id="title-label"></span><span id="title-value" class="hint"></span></div>
+        <div class="mapping-row"><span id="status-label"></span><nt-select id="status-select"></nt-select></div>
+        <div class="mapping-row"><span id="due-label"></span><nt-select id="due-select"></nt-select></div>
+      </div>
+    </main>
+    <script type="module" src="./src/settings.ts"></script>
+  </body>
+</html>

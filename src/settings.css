@@ -1,0 +1,87 @@
+main {
+  max-width: 560px;
+  margin: 0 auto;
+  padding: var(--nt-space);
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--nt-space) * 1.5);
+}
+
+h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--nt-text-variant);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.field label {
+  font-size: 13px;
+  color: var(--nt-text-variant);
+}
+
+input[type="text"],
+input[type="password"] {
+  height: 48px;
+  padding: 0 14px;
+  border: 1px solid var(--nt-outline-variant);
+  border-radius: 12px;
+  font: inherit;
+  color: var(--nt-text);
+  background: var(--nt-group);
+}
+
+input[type="text"]:focus-visible,
+input[type="password"]:focus-visible {
+  outline: none;
+  border-color: var(--nt-primary);
+}
+
+.hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--nt-text-variant);
+}
+
+#test-row {
+  display: flex;
+}
+
+#mapping {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--nt-radius);
+  background: var(--nt-group);
+}
+
+#mapping[hidden] {
+  display: none;
+}
+
+.mapping-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.mapping-row > span:first-child {
+  flex: 1;
+  font-size: 14px;
+  color: var(--nt-text);
+}
+
+#status[data-kind="ok"] {
+  color: var(--nt-success);
+}
+
+#status[data-kind="error"] {
+  color: var(--nt-error);
+}
