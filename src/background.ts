@@ -3,7 +3,7 @@
 //   an imported task's start/due follows its Notion page when it is changed there.
 // - Push: editing a task's start/due here writes it to Notion; completing a task ticks Notion's checkbox.
 import type { Badge, PluginOp, Task } from "@nexttodo/plugin";
-import { createTaskOp, folderKey, patchPageProperties, planFolders, queryDatabase, readConfig, say, splitDateTime, toNotionDate, type Mapping, type NotionPage } from "./notion";
+import { chooseFolder, createTaskOp, folderKey, getDatabase, patchPageProperties, planFolders, queryDatabase, readConfig, saveMapping, say, splitDateTime, suggestMapping, toNotionDate, type Mapping, type NotionPage } from "./notion";
 
 const INTERVAL = 120_000;
 
@@ -14,6 +14,8 @@ const seen = new Map<string, Times>();
 /** Task ids whose completion was already written back in this frame. */
 const completed = new Set<string>();
 let syncing = false;
+/** Once per session, fill in a missing folder/time mapping from the database's own properties. */
+let mappingFetched = false;
 
 function timesOf(task: Task): Times {
   return {
@@ -73,8 +75,22 @@ async function pull() {
   if (syncing) return;
   syncing = true;
   try {
-    const config = await readConfig();
+    let config = await readConfig();
     if (!config.token || !config.database) return;
+    // Older installs saved no folder (and maybe no single `time`) mapping; fill it from the database schema once.
+    if ((!config.mapping.time || !config.mapping.folder) && !mappingFetched) {
+      try {
+        const db = await getDatabase(config.token, config.database);
+        mappingFetched = true;
+        const suggested = suggestMapping(db, config.mapping);
+        if (JSON.stringify(suggested) !== JSON.stringify(config.mapping)) {
+          await saveMapping(suggested);
+          config = { ...config, mapping: suggested };
+        }
+      } catch {
+        // Retry on the next tick.
+      }
+    }
     const pages: NotionPage[] = [];
     let cursor: string | undefined;
     for (let i = 0; i < 10; i++) {
@@ -87,9 +103,12 @@ async function pull() {
     const byId = new Map(data.tasks.map((task) => [task.id, task] as const));
     const ledger = await readLedger();
     const nextLedger: Record<string, string> = { ...ledger };
+    const existingFolders = new Set(data.folders.map((folder) => folderKey(folder.name)));
 
     const updates: PluginOp[] = [];
     const toCreate: NotionPage[] = [];
+    // Imported tasks still sitting at the root, to adopt into the Notion folder once it is known.
+    const toRefile: Array<{ task: Task; candidates: string[] }> = [];
     for (const page of pages) {
       const existing = ledger[page.id];
       if (existing) {
@@ -97,28 +116,45 @@ async function pull() {
         if (!task) continue;
         const op = pullTimes(task, page, config.mapping);
         if (op) updates.push(op);
+        if (config.mapping.folder && task.folder_id == null) toRefile.push({ task, candidates: page.folders });
       } else if (!page.done) {
         toCreate.push(page);
       }
     }
-    if (updates.length === 0 && toCreate.length === 0) return;
+    if (updates.length === 0 && toCreate.length === 0 && toRefile.length === 0) return;
 
-    // New pages may name folders that don't exist here yet; plan to create them first, then the tasks.
-    const { ops: folderOps, lookup } = planFolders(
-      toCreate.map((page) => page.folder),
-      data.folders,
-      () => nt.id(),
-    );
+    // Decide each item's target folder, then create any missing folders before the tasks reference them.
+    const folderOfPage = new Map<string, string>();
+    const folderOfTask = new Map<string, string>();
+    const names: string[] = [];
+    for (const page of toCreate) {
+      const chosen = chooseFolder(page.folders, existingFolders);
+      folderOfPage.set(page.id, chosen);
+      if (chosen.trim()) names.push(chosen);
+    }
+    for (const item of toRefile) {
+      const chosen = chooseFolder(item.candidates, existingFolders);
+      folderOfTask.set(item.task.id, chosen);
+      if (chosen.trim()) names.push(chosen);
+    }
+    const { ops: folderOps, lookup } = planFolders(names, data.folders, () => nt.id());
+    const folderIdFor = (chosen: string): string | undefined =>
+      chosen.trim() ? lookup.get(folderKey(chosen)) : undefined;
+
     const creates: PluginOp[] = [];
     const created: Array<[string, string]> = [];
     for (const page of toCreate) {
       const id = nt.id();
-      const folderId = page.folder.trim() ? lookup.get(folderKey(page.folder)) : undefined;
-      creates.push(createTaskOp(page, say().untitled, id, folderId));
+      creates.push(createTaskOp(page, say().untitled, id, folderIdFor(folderOfPage.get(page.id) ?? "")));
       nextLedger[page.id] = id;
       created.push([page.id, id]);
     }
-    // Create the folders first, so the tasks' folder ids always point at folders that already exist.
+    // Adopt already-imported root tasks into their Notion folder (only when they have none, so manual moves stick).
+    for (const item of toRefile) {
+      const folderId = folderIdFor(folderOfTask.get(item.task.id) ?? "");
+      if (folderId) updates.push({ op: "task.update", id: item.task.id, folder_id: folderId });
+    }
+
     if (folderOps.length > 0) await nt.apply(folderOps);
     if (updates.length > 0 || creates.length > 0) await nt.apply([...updates, ...creates]);
     if (created.length > 0) {

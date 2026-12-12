@@ -2,7 +2,7 @@
 // plugin's background; finished ones are folded away below.
 import "./style.css";
 import type { Badge, PluginOp } from "@nexttodo/plugin";
-import { createTaskOp, folderKey, formatDateTime, getDatabase, planFolders, queryDatabase, readConfig, saveMapping, say, type DatabaseInfo, type Mapping, type NotionPage } from "./notion";
+import { chooseFolder, createTaskOp, folderKey, formatDateTime, getDatabase, planFolders, queryDatabase, readConfig, saveMapping, say, suggestMapping, type DatabaseInfo, type Mapping, type NotionPage } from "./notion";
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 
@@ -165,14 +165,23 @@ async function importPages(toImport: NotionPage[]) {
   }
   // Pages may name folders that don't exist here yet; plan to create them first, then the tasks.
   const data = await nt.data();
-  const { ops: folderOps, lookup } = planFolders(fresh.map((page) => page.folder), data.folders, () => nt.id());
+  const existingFolders = new Set(data.folders.map((folder) => folderKey(folder.name)));
+  const folderOfPage = new Map<string, string>();
+  const names: string[] = [];
+  for (const page of fresh) {
+    const chosen = chooseFolder(page.folders, existingFolders);
+    folderOfPage.set(page.id, chosen);
+    if (chosen.trim()) names.push(chosen);
+  }
+  const { ops: folderOps, lookup } = planFolders(names, data.folders, () => nt.id());
   // Create the folders first, so the tasks' folder ids always point at folders that already exist.
   if (folderOps.length > 0) await nt.apply(folderOps);
   const ops: PluginOp[] = [];
   const created: Array<[string, string]> = [];
   for (const page of fresh) {
     const id = nt.id();
-    const folderId = page.folder.trim() ? lookup.get(folderKey(page.folder)) : undefined;
+    const chosen = folderOfPage.get(page.id) ?? "";
+    const folderId = chosen.trim() ? lookup.get(folderKey(chosen)) : undefined;
     ops.push(createTaskOp(page, s.untitled, id, folderId));
     created.push([page.id, id]);
   }
@@ -201,12 +210,11 @@ async function load() {
   try {
     const database = await getDatabase(config.token, config.database);
     db = database;
-    if (!config.mapping.title) {
-      const titleProperty = database.properties.find((property) => property.type === "title");
-      if (titleProperty) {
-        config.mapping = { ...config.mapping, title: titleProperty.name };
-        await saveMapping(config.mapping);
-      }
+    // Fill any unfilled fields (title/time/folder/done) from the schema so folders and dates import correctly.
+    const suggested = suggestMapping(database, config.mapping);
+    if (JSON.stringify(suggested) !== JSON.stringify(config.mapping)) {
+      config.mapping = suggested;
+      await saveMapping(config.mapping);
     }
     const collected: NotionPage[] = [];
     let cursor: string | undefined;

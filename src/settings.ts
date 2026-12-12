@@ -1,6 +1,6 @@
 // The plugin's settings: the integration token, the database, and which properties map to name/start/end/done.
 import "./settings.css";
-import { getDatabase, parseDatabaseId, readConfig, saveMapping, say, type DatabaseInfo, type Mapping, type PropInfo } from "./notion";
+import { getDatabase, parseDatabaseId, readConfig, saveMapping, say, suggestMapping, type DatabaseInfo, type Mapping, type PropInfo } from "./notion";
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 
@@ -88,6 +88,7 @@ async function test() {
     await nt.storage.set("database", database);
     db = await getDatabase(token, database);
     databaseInput.value = database;
+    mapping = suggestMapping(db, mapping);
     setStatus(s.testOk(db.title || database), "ok");
     renderMapping();
     await saveMapping(mapping);
@@ -109,6 +110,11 @@ async function load() {
   if (config.token && config.database) {
     try {
       db = await getDatabase(config.token, config.database);
+      const suggested = suggestMapping(db, mapping);
+      if (JSON.stringify(suggested) !== JSON.stringify(mapping)) {
+        mapping = suggested;
+        await saveMapping(mapping);
+      }
       renderMapping();
       setStatus(s.testOk(db.title || config.database), "ok");
     } catch (error) {

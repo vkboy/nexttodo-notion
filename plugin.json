@@ -1,11 +1,11 @@
 {
   "name": { "zh": "Notion 数据库", "en": "Notion Database" },
   "description": {
-    "zh": "连接 Notion 数据库：把未完成条目的「时间」（开始→开始、结束→截止）和「文件夹」导入为 NextTodo 事项，并在开始时自动加提醒；开始/截止双向同步，完成后回写 Notion；已完成的条目折叠显示",
-    "en": "Connect a Notion database: import unfinished pages as tasks, taking the Time start/end as the task's start/due and the Folder as its folder, adding a reminder at the start; keep start/due in sync both ways, write completion back to Notion; finished pages are collapsible"
+    "zh": "连接 Notion 数据库：把未完成条目的「时间」（开始→开始、结束→截止）和「文件夹」（支持多选/关联，自动识别并命中同名文件夹）导入为 NextTodo 事项，并在开始时自动加提醒；开始/截止双向同步，完成后回写 Notion；已完成的条目折叠显示",
+    "en": "Connect a Notion database: import unfinished pages as tasks, taking the Time start/end as the task's start/due and the Folder (multi-select/relation, auto-detected by name) as its folder, adding a reminder at the start; keep start/due in sync both ways, write completion back to Notion; finished pages are collapsible"
   },
   "author": { "name": "NextTodo" },
-  "version": "1.0.5",
+  "version": "1.0.6",
   "api": "1.0",
   "categories": ["integration"],
   "icon": "icon.svg",
