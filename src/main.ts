@@ -2,7 +2,7 @@
 // plugin's background; finished ones are folded away below.
 import "./style.css";
 import type { Badge, PluginOp } from "@nexttodo/plugin";
-import { createTaskOp, formatDateTime, getDatabase, queryDatabase, readConfig, saveMapping, say, type DatabaseInfo, type Mapping, type NotionPage } from "./notion";
+import { createTaskOp, folderKey, formatDateTime, getDatabase, planFolders, queryDatabase, readConfig, saveMapping, say, type DatabaseInfo, type Mapping, type NotionPage } from "./notion";
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 
@@ -21,7 +21,7 @@ type View =
 let config: { token: string; database: string; mapping: Mapping } = {
   token: "",
   database: "",
-  mapping: { title: "", start: "", end: "", done: "" },
+  mapping: { title: "", time: "", folder: "", done: "" },
 };
 let db: DatabaseInfo | null = null;
 let pages: NotionPage[] = [];
@@ -163,11 +163,15 @@ async function importPages(toImport: NotionPage[]) {
     await nt.ui.toast(s.nothingToImport);
     return;
   }
-  const ops: PluginOp[] = [];
+  // Pages may name folders that don't exist here yet; plan to create them first, then the tasks.
+  const data = await nt.data();
+  const { ops: folderOps, lookup } = planFolders(fresh.map((page) => page.folder), data.folders, () => nt.id());
+  const ops: PluginOp[] = [...folderOps];
   const created: Array<[string, string]> = [];
   for (const page of fresh) {
     const id = nt.id();
-    ops.push(createTaskOp(page, s.untitled, id));
+    const folderId = page.folder.trim() ? lookup.get(folderKey(page.folder)) : undefined;
+    ops.push(createTaskOp(page, s.untitled, id, folderId));
     created.push([page.id, id]);
   }
   await nt.apply(ops);

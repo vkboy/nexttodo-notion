@@ -10,11 +10,11 @@ const testBtn = $("#test");
 const statusEl = $("#status");
 const mappingEl = $("#mapping");
 const titleValue = $("#title-value");
-const startSelect = $<HTMLSelectElement>("#start-select");
-const endSelect = $<HTMLSelectElement>("#end-select");
+const timeSelect = $<HTMLSelectElement>("#time-select");
+const folderSelect = $<HTMLSelectElement>("#folder-select");
 const doneSelect = $<HTMLSelectElement>("#done-select");
 
-let mapping: Mapping = { title: "", start: "", end: "", done: "" };
+let mapping: Mapping = { title: "", time: "", folder: "", done: "" };
 let db: DatabaseInfo | null = null;
 
 function setStatus(text: string, kind: "ok" | "error" | "muted") {
@@ -48,9 +48,12 @@ function renderMapping() {
   if (titleProperty) mapping.title = titleProperty.name;
   titleValue.textContent = titleProperty ? titleProperty.name : s.autoDetected;
   const dateProps = db.properties.filter((property) => property.type === "date");
+  const folderProps = db.properties.filter((property) =>
+    ["select", "status", "rich_text", "multi_select"].includes(property.type),
+  );
   const checkboxProps = db.properties.filter((property) => property.type === "checkbox");
-  fillSelect(startSelect, dateProps, mapping.start, s.noDateProp);
-  fillSelect(endSelect, dateProps, mapping.end, s.noDateProp);
+  fillSelect(timeSelect, dateProps, mapping.time, s.noDateProp);
+  fillSelect(folderSelect, folderProps, mapping.folder, s.noFolderProp);
   fillSelect(doneSelect, checkboxProps, mapping.done, s.noCheckboxProp);
 }
 
@@ -63,8 +66,8 @@ function applyLabels() {
   $("#database-hint").textContent = s.databaseHint;
   $("#mapping-title").textContent = s.mappingTitle;
   $("#fields-title-label").textContent = s.titleField;
-  $("#start-label").textContent = s.startField;
-  $("#end-label").textContent = s.endField;
+  $("#time-label").textContent = s.timeField;
+  $("#folder-label").textContent = s.folderField;
   $("#done-label").textContent = s.doneField;
   testBtn.textContent = s.test;
   if (db) renderMapping();
@@ -116,12 +119,12 @@ async function load() {
 }
 
 testBtn.addEventListener("click", () => void test());
-startSelect.addEventListener("change", () => {
-  mapping.start = startSelect.value;
+timeSelect.addEventListener("change", () => {
+  mapping.time = timeSelect.value;
   void saveMapping(mapping);
 });
-endSelect.addEventListener("change", () => {
-  mapping.end = endSelect.value;
+folderSelect.addEventListener("change", () => {
+  mapping.folder = folderSelect.value;
   void saveMapping(mapping);
 });
 doneSelect.addEventListener("change", () => {

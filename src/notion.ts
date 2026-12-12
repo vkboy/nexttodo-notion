@@ -1,16 +1,19 @@
 // The Notion REST client, the plugin's settings in `nt.storage`, and the words the plugin says.
 // The plugin runs in a sandbox and reaches api.notion.com only through its declared `network` permission.
 import "./notion.css";
-import type { PluginOp } from "@nexttodo/plugin";
+import type { Folder, PluginOp } from "@nexttodo/plugin";
 
 export const NOTION_VERSION = "2022-06-28";
 const BASE = "https://api.notion.com/v1";
 
-/** Which of the database's properties hold the name (title), the start time, the end time and whether it is done. */
+/** Which of the database's properties hold the name (title), the time (a date whose start is the task's
+ * start and whose end is its due), the folder it goes into and whether it is done. */
 export interface Mapping {
   title: string;
-  start: string;
-  end: string;
+  /** A Notion date property used as a range: its start is NextTodo's start, its end is NextTodo's due. */
+  time: string;
+  /** A property whose text names the NextTodo folder to import the page into. */
+  folder: string;
   done: string;
 }
 
@@ -30,9 +33,12 @@ export interface NotionPage {
   id: string;
   url: string;
   title: string;
-  /** A Notion date value as it comes: `YYYY-MM-DD` or a full ISO datetime. Empty when unset. */
+  /** The `start` of the mapped time property: `YYYY-MM-DD` or a full ISO datetime. Empty when unset. */
   start: string;
+  /** The `end` of the mapped time property (the due): `YYYY-MM-DD` or a full ISO datetime. Empty when unset. */
   end: string;
+  /** The text of the mapped folder property: the NextTodo folder's name. Empty when unset. */
+  folder: string;
   done: boolean;
 }
 
@@ -68,13 +74,14 @@ const TEXT = {
     testFail: (msg: string) => `连接失败：${msg}`,
     mappingTitle: "字段对应",
     titleField: "字段名字",
-    startField: "开始时间",
-    endField: "结束时间",
+    timeField: "时间（开始 / 结束）",
+    folderField: "文件夹",
     doneField: "是否完成",
     autoDetected: "自动识别",
     none: "不使用",
     needTokenDb: "请先填写集成令牌和数据库",
     noDateProp: "该数据库没有日期字段",
+    noFolderProp: "该数据库没有可作文件夹的字段（选择、状态或文本）",
     noCheckboxProp: "该数据库没有勾选（Checkbox）字段",
     shareHint: "记得在 Notion 里把这个数据库共享给该集成，否则读不到内容",
   },
@@ -108,13 +115,14 @@ const TEXT = {
     testFail: (msg: string) => `Couldn't connect: ${msg}`,
     mappingTitle: "Fields",
     titleField: "Name",
-    startField: "Start time",
-    endField: "End time",
+    timeField: "Time (start / end)",
+    folderField: "Folder",
     doneField: "Completed",
     autoDetected: "Auto-detected",
     none: "Not used",
     needTokenDb: "Fill in the integration token and database first",
     noDateProp: "This database has no date field",
+    noFolderProp: "This database has no field usable as a folder (select, status or text)",
     noCheckboxProp: "This database has no Checkbox field",
     shareHint: "Remember to share the database with this integration in Notion, or it can't read it",
   },
@@ -137,15 +145,15 @@ export async function readConfig(): Promise<{ token: string; database: string; m
     database: typeof database === "string" ? database : "",
     mapping: {
       title: typeof m.title === "string" ? m.title : "",
-      start: typeof m.start === "string" ? m.start : "",
-      end: typeof m.end === "string" ? m.end : "",
+      time: typeof m.time === "string" ? m.time : "",
+      folder: typeof m.folder === "string" ? m.folder : "",
       done: typeof m.done === "string" ? m.done : "",
     },
   };
 }
 
 export async function saveMapping(mapping: Mapping): Promise<void> {
-  await nt.storage.set("mapping", { title: mapping.title, start: mapping.start, end: mapping.end, done: mapping.done });
+  await nt.storage.set("mapping", { title: mapping.title, time: mapping.time, folder: mapping.folder, done: mapping.done });
 }
 
 /** A database's 32-character id from what the user pasted: a plain id, a dashed UUID, or a page link. */
@@ -228,6 +236,7 @@ interface RawProperty {
   rich_text?: RichText[];
   select?: { name?: string } | null;
   status?: { name?: string } | null;
+  multi_select?: Array<{ name?: string }>;
   date?: { start?: string | null; end?: string | null } | null;
   checkbox?: boolean;
 }
@@ -244,6 +253,25 @@ interface RawQuery {
 
 const richText = (parts?: RichText[]): string => (parts ?? []).map((p) => p.plain_text ?? "").join("");
 
+/** The text of a property that can name a folder: a select, status, multi-select, rich text or title. */
+function propertyText(property: RawProperty | undefined): string {
+  if (!property) return "";
+  switch (property.type) {
+    case "select":
+      return property.select?.name ?? "";
+    case "status":
+      return property.status?.name ?? "";
+    case "multi_select":
+      return (property.multi_select ?? []).map((option) => option.name ?? "").filter(Boolean).join(", ");
+    case "rich_text":
+      return richText(property.rich_text);
+    case "title":
+      return richText(property.title);
+    default:
+      return "";
+  }
+}
+
 function toPage(page: RawPage, mapping: Mapping): NotionPage {
   const props = page.properties ?? {};
   let title = "";
@@ -257,16 +285,17 @@ function toPage(page: RawPage, mapping: Mapping): NotionPage {
       }
     }
   }
+  // The time property is a date range: its start is the task's start, its end is the task's due.
   let start = "";
-  const startProperty = mapping.start ? props[mapping.start] : undefined;
-  if (startProperty?.date?.start) start = startProperty.date.start;
   let end = "";
-  const endProperty = mapping.end ? props[mapping.end] : undefined;
-  if (endProperty?.date?.start) end = endProperty.date.start;
+  const timeProperty = mapping.time ? props[mapping.time] : undefined;
+  if (timeProperty?.date?.start) start = timeProperty.date.start;
+  if (timeProperty?.date?.end) end = timeProperty.date.end;
+  const folder = mapping.folder ? propertyText(props[mapping.folder]).trim() : "";
   let done = false;
   const doneProperty = mapping.done ? props[mapping.done] : undefined;
   if (doneProperty && doneProperty.type === "checkbox") done = doneProperty.checkbox === true;
-  return { id: page.id, url: page.url ?? "", title, start, end, done };
+  return { id: page.id, url: page.url ?? "", title, start, end, folder, done };
 }
 
 /** A page of the database's rows, with a cursor for the next when there are more. */
@@ -310,8 +339,8 @@ export async function patchPageProperties(token: string, pageId: string, propert
 }
 
 
-/** The `task.create` op for a Notion page: its title, start and due (from the mapped date properties) and link. */
-export function createTaskOp(page: NotionPage, fallbackTitle: string, id: string): PluginOp {
+/** The `task.create` op for a Notion page: its title, start and due (from the time range), folder and link. */
+export function createTaskOp(page: NotionPage, fallbackTitle: string, id: string, folderId?: string): PluginOp {
   const op: PluginOp = { op: "task.create", id, title: page.title || fallbackTitle };
   const start = splitDateTime(page.start);
   if (start.date) {
@@ -320,6 +349,40 @@ export function createTaskOp(page: NotionPage, fallbackTitle: string, id: string
   }
   const end = splitDateTime(page.end);
   if (end.date) op.due = end.time ? { date: end.date, time: end.time } : { date: end.date };
+  if (folderId) op.folder_id = folderId;
   if (page.url) op.description = page.url;
   return op;
+}
+
+/** A folder name matched the way Notion's 文件夹 values are matched: trimmed and case-insensitive. */
+export function folderKey(name: string): string {
+  return name.trim().toLowerCase();
+}
+
+/**
+ * Plans the folders a batch of pages needs. Existing folders (matched by trimmed, case-insensitive name)
+ * are reused; any folder name not found yet is created at the root. Returns the `folder.create` ops to run
+ * before the tasks, and a lookup from `folderKey(name)` to the folder's id.
+ */
+export function planFolders(
+  names: string[],
+  folders: Folder[],
+  newId: () => string,
+): { ops: PluginOp[]; lookup: Map<string, string> } {
+  const lookup = new Map<string, string>();
+  for (const folder of folders) {
+    const key = folderKey(folder.name);
+    if (key && !lookup.has(key)) lookup.set(key, folder.id);
+  }
+  const ops: PluginOp[] = [];
+  const created = new Set<string>();
+  for (const raw of names) {
+    const key = folderKey(raw);
+    if (!key || lookup.has(key) || created.has(key)) continue;
+    created.add(key);
+    const id = newId();
+    lookup.set(key, id);
+    ops.push({ op: "folder.create", id, name: raw.trim() });
+  }
+  return { ops, lookup };
 }

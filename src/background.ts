@@ -3,7 +3,7 @@
 //   an imported task's start/due follows its Notion page when it is changed there.
 // - Push: editing a task's start/due here writes it to Notion; completing a task ticks Notion's checkbox.
 import type { Badge, PluginOp, Task } from "@nexttodo/plugin";
-import { createTaskOp, patchPageProperties, queryDatabase, readConfig, say, splitDateTime, toNotionDate, type Mapping, type NotionPage } from "./notion";
+import { createTaskOp, folderKey, patchPageProperties, planFolders, queryDatabase, readConfig, say, splitDateTime, toNotionDate, type Mapping, type NotionPage } from "./notion";
 
 const INTERVAL = 120_000;
 
@@ -49,24 +49,21 @@ async function initSeen() {
   for (const task of (await nt.data()).tasks) seen.set(task.id, timesOf(task));
 }
 
-/** The update op that brings a task's start/due in line with its Notion page, or null when they already match. */
+/** The update op that brings a task's start/due in line with its Notion page's time range, or null when they already match. */
 function pullTimes(task: Task, page: NotionPage, mapping: Mapping): PluginOp | null {
+  if (!mapping.time) return null;
   const op: PluginOp = { op: "task.update", id: task.id };
   let changed = false;
-  if (mapping.start) {
-    const next = splitDateTime(page.start);
-    if ((task.start ?? "") !== next.date || (task.start_time ?? "") !== next.time) {
-      op.start = next.date ? next.date : null;
-      op.start_time = next.date && next.time ? next.time : null;
-      changed = true;
-    }
+  const start = splitDateTime(page.start);
+  if ((task.start ?? "") !== start.date || (task.start_time ?? "") !== start.time) {
+    op.start = start.date ? start.date : null;
+    op.start_time = start.date && start.time ? start.time : null;
+    changed = true;
   }
-  if (mapping.end) {
-    const next = splitDateTime(page.end);
-    if ((task.due?.date ?? "") !== next.date || (task.due?.time ?? "") !== next.time) {
-      op.due = next.date ? (next.time ? { date: next.date, time: next.time } : { date: next.date }) : null;
-      changed = true;
-    }
+  const end = splitDateTime(page.end);
+  if ((task.due?.date ?? "") !== end.date || (task.due?.time ?? "") !== end.time) {
+    op.due = end.date ? (end.time ? { date: end.date, time: end.time } : { date: end.date }) : null;
+    changed = true;
   }
   return changed ? op : null;
 }
@@ -86,27 +83,42 @@ async function pull() {
       if (!result.hasMore || !result.nextCursor) break;
       cursor = result.nextCursor;
     }
+    const data = await nt.data();
+    const byId = new Map(data.tasks.map((task) => [task.id, task] as const));
     const ledger = await readLedger();
-    const byId = new Map((await nt.data()).tasks.map((task) => [task.id, task] as const));
-    const ops: PluginOp[] = [];
     const nextLedger: Record<string, string> = { ...ledger };
-    const created: Array<[string, string]> = [];
+
+    const updates: PluginOp[] = [];
+    const toCreate: NotionPage[] = [];
     for (const page of pages) {
       const existing = ledger[page.id];
-      if (!page.done && !existing) {
-        const id = nt.id();
-        ops.push(createTaskOp(page, say().untitled, id));
-        nextLedger[page.id] = id;
-        created.push([page.id, id]);
-      } else if (existing) {
+      if (existing) {
         const task = byId.get(existing);
         if (!task) continue;
         const op = pullTimes(task, page, config.mapping);
-        if (op) ops.push(op);
+        if (op) updates.push(op);
+      } else if (!page.done) {
+        toCreate.push(page);
       }
     }
-    if (ops.length === 0) return;
-    await nt.apply(ops);
+    if (updates.length === 0 && toCreate.length === 0) return;
+
+    // New pages may name folders that don't exist here yet; plan to create them first, then the tasks.
+    const { ops: folderOps, lookup } = planFolders(
+      toCreate.map((page) => page.folder),
+      data.folders,
+      () => nt.id(),
+    );
+    const creates: PluginOp[] = [];
+    const created: Array<[string, string]> = [];
+    for (const page of toCreate) {
+      const id = nt.id();
+      const folderId = page.folder.trim() ? lookup.get(folderKey(page.folder)) : undefined;
+      creates.push(createTaskOp(page, say().untitled, id, folderId));
+      nextLedger[page.id] = id;
+      created.push([page.id, id]);
+    }
+    await nt.apply([...folderOps, ...updates, ...creates]);
     if (created.length > 0) {
       await nt.storage.set("imported", nextLedger);
       const badges: Record<string, Badge> = {};
@@ -133,18 +145,16 @@ async function onUpdated(task: Task) {
   const dueChanged = now.due !== was.due || now.dueTime !== was.dueTime;
   if (!startChanged && !dueChanged) return;
   const config = await readConfig();
-  if (!config.token) return;
+  if (!config.token || !config.mapping.time) return;
   const pageId = await pageIdFor(task.id);
   if (!pageId) return;
-  const properties: Record<string, unknown> = {};
-  if (startChanged && config.mapping.start) {
-    properties[config.mapping.start] = { date: now.start ? { start: toNotionDate(now.start, now.startTime) } : null };
-  }
-  if (dueChanged && config.mapping.end) {
-    properties[config.mapping.end] = { date: now.due ? { start: toNotionDate(now.due, now.dueTime) } : null };
-  }
+  // The time property is one date range: its start is the task's start, its end is the task's due.
+  const start = now.start ? toNotionDate(now.start, now.startTime) : null;
+  const end = now.due ? toNotionDate(now.due, now.dueTime) : null;
+  // A Notion date range needs a start; with only a due, write it as a single date.
+  const date = start ? { start, ...(end ? { end } : {}) } : end ? { start: end } : null;
   try {
-    await patchPageProperties(config.token, pageId, properties);
+    await patchPageProperties(config.token, pageId, { [config.mapping.time]: { date } });
   } catch {
     // Left in `seen` so it won't loop; a later edit retries.
   }

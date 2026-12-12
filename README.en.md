@@ -1,6 +1,6 @@
 # Notion Database
 
-Connect a database from Notion: **unfinished** pages are auto-imported as NextTodo tasks (with **start / due** times); a task's **start/due** sync with Notion **both ways automatically**; completion is written back to Notion. The page shows only unfinished pages, with finished ones **collapsed** below.
+Connect a database from Notion: **unfinished** pages are auto-imported as NextTodo tasks, where the **Time** range's start/end become the task's **start / due** and the **Folder** names the folder it goes into; a task's **start/due** sync with Notion **both ways automatically**; completion is written back to Notion. The page shows only unfinished pages, with finished ones **collapsed** below.
 
 ## Setup
 
@@ -10,10 +10,10 @@ Connect a database from Notion: **unfinished** pages are auto-imported as NextTo
 
 ## Use
 
-- Open "Settings → Plugins → Notion Database", enter the token and database link, click "Test connection", and in "Fields" choose **Name** (title), **Start time** (date), **End time** (date), **Completed** (checkbox).
+- Open "Settings → Plugins → Notion Database", enter the token and database link, click "Test connection", and in "Fields" choose **Name** (title, auto-detected), **Time** (date; its start is the task's start, its end is the due), **Folder** (select/status/text whose value is a NextTodo folder name), **Completed** (checkbox, optional).
 - Once configured, the plugin's background will:
-  - **auto-import** unfinished Notion pages as NextTodo tasks, with start and due times;
-  - **auto-sync** changes made in Notion (start/due) into imported tasks about every 2 minutes;
+  - **auto-import** unfinished Notion pages as NextTodo tasks, with start/due taken from the Time range; a non-empty Folder value imports into the folder of that name, creating it if needed;
+  - **auto-sync** changes made in Notion (the time range) into imported tasks about every 2 minutes;
   - write back to Notion when you change a task's start/due or complete it.
 - The "Notion Database" page lists only unfinished pages; tap a row to open Notion; tap "Done (N)" to expand or collapse finished pages.
 
