@@ -5,11 +5,12 @@ import "./notion.css";
 export const NOTION_VERSION = "2022-06-28";
 const BASE = "https://api.notion.com/v1";
 
-/** Which of the database's properties hold the title, the status and the due date. Names are empty when unused. */
+/** Which of the database's properties hold the name (title), the start time, the end time and whether it is done. */
 export interface Mapping {
   title: string;
-  status: string;
-  due: string;
+  start: string;
+  end: string;
+  done: string;
 }
 
 /** One property of a Notion database, as its schema names it. */
@@ -28,8 +29,10 @@ export interface NotionPage {
   id: string;
   url: string;
   title: string;
-  status: string;
-  due: string;
+  /** A Notion date value as it comes: `YYYY-MM-DD` or a full ISO datetime. Empty when unset. */
+  start: string;
+  end: string;
+  done: boolean;
 }
 
 const TEXT = {
@@ -42,6 +45,10 @@ const TEXT = {
     imported: (n: number) => `已导入 ${n} 个事项`,
     nothingToImport: "没有需要导入的条目",
     untitled: "未命名",
+    startLabel: "开始",
+    endLabel: "结束",
+    doneLabel: "已完成",
+    notDoneLabel: "未完成",
     unconfiguredTitle: "还没有连接 Notion",
     unconfiguredSub: "在插件的设置里填写 Notion 集成令牌和数据库 ID",
     errorTitle: "连接失败",
@@ -59,11 +66,15 @@ const TEXT = {
     testOk: (name: string) => `连接成功：${name}`,
     testFail: (msg: string) => `连接失败：${msg}`,
     mappingTitle: "字段对应",
-    titleProp: "标题字段",
-    statusProp: "状态字段",
-    dueProp: "截止字段",
-    none: "不导入",
+    titleField: "字段名字",
+    startField: "开始时间",
+    endField: "结束时间",
+    doneField: "是否完成",
+    autoDetected: "自动识别",
+    none: "不使用",
     needTokenDb: "请先填写集成令牌和数据库",
+    noDateProp: "该数据库没有日期字段",
+    noCheckboxProp: "该数据库没有勾选（Checkbox）字段",
     shareHint: "记得在 Notion 里把这个数据库共享给该集成，否则读不到内容",
   },
   en: {
@@ -75,6 +86,10 @@ const TEXT = {
     imported: (n: number) => (n === 1 ? "Imported 1 task" : `Imported ${n} tasks`),
     nothingToImport: "Nothing to import",
     untitled: "Untitled",
+    startLabel: "Start",
+    endLabel: "End",
+    doneLabel: "Done",
+    notDoneLabel: "Not done",
     unconfiguredTitle: "Notion isn't connected yet",
     unconfiguredSub: "Set the integration token and database ID in this plugin's settings",
     errorTitle: "Couldn't connect",
@@ -91,11 +106,15 @@ const TEXT = {
     testOk: (name: string) => `Connected: ${name}`,
     testFail: (msg: string) => `Couldn't connect: ${msg}`,
     mappingTitle: "Fields",
-    titleProp: "Title field",
-    statusProp: "Status field",
-    dueProp: "Due field",
-    none: "Don't import",
+    titleField: "Name",
+    startField: "Start time",
+    endField: "End time",
+    doneField: "Completed",
+    autoDetected: "Auto-detected",
+    none: "Not used",
     needTokenDb: "Fill in the integration token and database first",
+    noDateProp: "This database has no date field",
+    noCheckboxProp: "This database has no Checkbox field",
     shareHint: "Remember to share the database with this integration in Notion, or it can't read it",
   },
 };
@@ -117,14 +136,15 @@ export async function readConfig(): Promise<{ token: string; database: string; m
     database: typeof database === "string" ? database : "",
     mapping: {
       title: typeof m.title === "string" ? m.title : "",
-      status: typeof m.status === "string" ? m.status : "",
-      due: typeof m.due === "string" ? m.due : "",
+      start: typeof m.start === "string" ? m.start : "",
+      end: typeof m.end === "string" ? m.end : "",
+      done: typeof m.done === "string" ? m.done : "",
     },
   };
 }
 
 export async function saveMapping(mapping: Mapping): Promise<void> {
-  await nt.storage.set("mapping", { title: mapping.title, status: mapping.status, due: mapping.due });
+  await nt.storage.set("mapping", { title: mapping.title, start: mapping.start, end: mapping.end, done: mapping.done });
 }
 
 /** A database's 32-character id from what the user pasted: a plain id, a dashed UUID, or a page link. */
@@ -136,6 +156,27 @@ export function parseDatabaseId(input: string): string {
   if (!plain) return "";
   const hex = plain[0].toLowerCase();
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+/** A Notion date value's local date `YYYY-MM-DD` and time `HH:MM`; a date-only value has an empty time. */
+export function splitDateTime(value: string): { date: string; time: string } {
+  if (!value) return { date: "", time: "" };
+  if (value.length === 10) return { date: value, time: "" };
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return { date: value.slice(0, 10), time: "" };
+  return {
+    date: `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`,
+    time: `${pad2(d.getHours())}:${pad2(d.getMinutes())}`,
+  };
+}
+
+/** A Notion date value as the rows show it: `YYYY-MM-DD` or `YYYY-MM-DD HH:MM`. */
+export function formatDateTime(value: string): string {
+  const { date, time } = splitDateTime(value);
+  if (!date) return "";
+  return time ? `${date} ${time}` : date;
 }
 
 async function notionFetch<T>(path: string, token: string, init?: RequestInit): Promise<T> {
@@ -186,7 +227,8 @@ interface RawProperty {
   rich_text?: RichText[];
   select?: { name?: string } | null;
   status?: { name?: string } | null;
-  date?: { start?: string | null } | null;
+  date?: { start?: string | null; end?: string | null } | null;
+  checkbox?: boolean;
 }
 interface RawPage {
   id: string;
@@ -214,14 +256,16 @@ function toPage(page: RawPage, mapping: Mapping): NotionPage {
       }
     }
   }
-  let status = "";
-  const statusProperty = mapping.status ? props[mapping.status] : undefined;
-  if (statusProperty) status = statusProperty.select?.name ?? statusProperty.status?.name ?? "";
-  let due = "";
-  const dueProperty = mapping.due ? props[mapping.due] : undefined;
-  const start = dueProperty?.date?.start;
-  if (start) due = start.slice(0, 10);
-  return { id: page.id, url: page.url ?? "", title, status, due };
+  let start = "";
+  const startProperty = mapping.start ? props[mapping.start] : undefined;
+  if (startProperty?.date?.start) start = startProperty.date.start;
+  let end = "";
+  const endProperty = mapping.end ? props[mapping.end] : undefined;
+  if (endProperty?.date?.start) end = endProperty.date.start;
+  let done = false;
+  const doneProperty = mapping.done ? props[mapping.done] : undefined;
+  if (doneProperty && doneProperty.type === "checkbox") done = doneProperty.checkbox === true;
+  return { id: page.id, url: page.url ?? "", title, start, end, done };
 }
 
 /** A page of the database's rows, with a cursor for the next when there are more. */
@@ -242,4 +286,13 @@ export async function queryDatabase(
     hasMore: data.has_more === true,
     nextCursor: data.next_cursor ?? null,
   };
+}
+
+/** Ticks a page's checkbox property (its 是否完成) in Notion. */
+export async function setPageDone(token: string, pageId: string, property: string): Promise<void> {
+  if (!property) return;
+  await notionFetch<unknown>(`/pages/${pageId}`, token, {
+    method: "PATCH",
+    body: JSON.stringify({ properties: { [property]: { checkbox: true } } }),
+  });
 }

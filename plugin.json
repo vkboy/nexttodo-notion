@@ -1,11 +1,11 @@
 {
   "name": { "zh": "Notion 数据库", "en": "Notion Database" },
   "description": {
-    "zh": "连接 Notion 中指定的数据库，浏览其中的条目并导入为事项",
-    "en": "Connect to a database in Notion, browse its pages, and import them as tasks"
+    "zh": "连接 Notion 中指定的数据库，按字段名字、开始时间、结束时间、是否完成浏览条目并导入为事项；在 NextTodo 里完成后回写 Notion",
+    "en": "Connect a database in Notion, browse its pages by name, start time, end time and completed, import them as tasks, and tick them done in Notion when you complete them here"
   },
   "author": { "name": "NextTodo" },
-  "version": "1.0.0",
+  "version": "1.0.1",
   "api": "1.0",
   "categories": ["integration"],
   "icon": "icon.svg",
@@ -13,8 +13,8 @@
   "permissions": ["read", "write", "network"],
   "network": ["api.notion.com"],
   "network_reason": {
-    "zh": "读取你在 Notion 里指定数据库的内容",
-    "en": "Read the contents of the database you specify in Notion"
+    "zh": "读取你在 Notion 里指定数据库的内容，并在你完成事项时把完成状态写回 Notion",
+    "en": "Read the database you specify in Notion, and write completion back to Notion when you finish a task"
   },
   "pages": [
     {
@@ -24,5 +24,6 @@
       "file": "index.html"
     }
   ],
-  "settings": "settings.html"
+  "settings": "settings.html",
+  "background": "background.html"
 }

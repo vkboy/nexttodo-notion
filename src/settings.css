@@ -73,9 +73,26 @@ input[type="password"]:focus-visible {
 }
 
 .mapping-row > span:first-child {
-  flex: 1;
+  flex: 0 0 40%;
   font-size: 14px;
   color: var(--nt-text);
+}
+
+.map-select {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--nt-outline-variant);
+  border-radius: 12px;
+  font: inherit;
+  color: var(--nt-text);
+  background: var(--nt-group);
+}
+
+.map-select:focus-visible {
+  outline: none;
+  border-color: var(--nt-primary);
 }
 
 #status[data-kind="ok"] {

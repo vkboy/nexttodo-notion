@@ -1,7 +1,7 @@
 // The plugin's page: the connected Notion database's rows, opened in Notion or imported as tasks.
 import "./style.css";
 import type { Badge, PluginOp } from "@nexttodo/plugin";
-import { getDatabase, queryDatabase, readConfig, saveMapping, say, type DatabaseInfo, type Mapping, type NotionPage } from "./notion";
+import { formatDateTime, getDatabase, queryDatabase, readConfig, saveMapping, say, splitDateTime, type DatabaseInfo, type Mapping, type NotionPage } from "./notion";
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 
@@ -20,7 +20,7 @@ type View =
 let config: { token: string; database: string; mapping: Mapping } = {
   token: "",
   database: "",
-  mapping: { title: "", status: "", due: "" },
+  mapping: { title: "", start: "", end: "", done: "" },
 };
 let db: DatabaseInfo | null = null;
 let pages: NotionPage[] = [];
@@ -97,13 +97,14 @@ function rowEl(page: NotionPage): HTMLElement {
   const s = say();
   const el = document.createElement("nt-row");
   el.append(document.createTextNode(page.title || s.untitled));
-  const sub = [page.status, page.due].filter((part) => part);
-  if (sub.length) {
-    const span = document.createElement("span");
-    span.slot = "sub";
-    span.textContent = sub.join(" · ");
-    el.append(span);
-  }
+  const parts: string[] = [];
+  if (page.start) parts.push(`${s.startLabel} ${formatDateTime(page.start)}`);
+  if (page.end) parts.push(`${s.endLabel} ${formatDateTime(page.end)}`);
+  parts.push(page.done ? s.doneLabel : s.notDoneLabel);
+  const span = document.createElement("span");
+  span.slot = "sub";
+  span.textContent = parts.join(" · ");
+  el.append(span);
   const taskId = taskOf(page.id);
   const end = document.createElement("div");
   end.slot = "end";
@@ -135,7 +136,17 @@ async function importPages(toImport: NotionPage[]) {
   for (const page of fresh) {
     const id = nt.id();
     const op: PluginOp = { op: "task.create", id, title: page.title || s.untitled };
-    if (page.due) op.due = { date: page.due };
+    const start = splitDateTime(page.start);
+    if (start.date) {
+      op.start = start.date;
+      if (start.time) op.start_time = start.time;
+    }
+    const end = splitDateTime(page.end);
+    if (end.date) op.due = end.time ? { date: end.date, time: end.time } : { date: end.date };
+    if (page.done) {
+      op.done = true;
+      op.done_at = Date.now();
+    }
     if (page.url) op.description = page.url;
     ops.push(op);
     created.push([page.id, id]);

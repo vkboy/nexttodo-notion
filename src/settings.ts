@@ -1,8 +1,6 @@
-// The plugin's settings: the Notion integration token, the database, and which properties hold what.
+// The plugin's settings: the integration token, the database, and which properties map to name/start/end/done.
 import "./settings.css";
 import { getDatabase, parseDatabaseId, readConfig, saveMapping, say, type DatabaseInfo, type Mapping, type PropInfo } from "./notion";
-
-type SelectLike = HTMLElement & { value: string };
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 
@@ -12,10 +10,11 @@ const testBtn = $("#test");
 const statusEl = $("#status");
 const mappingEl = $("#mapping");
 const titleValue = $("#title-value");
-const statusSelect = $<SelectLike>("#status-select");
-const dueSelect = $<SelectLike>("#due-select");
+const startSelect = $<HTMLSelectElement>("#start-select");
+const endSelect = $<HTMLSelectElement>("#end-select");
+const doneSelect = $<HTMLSelectElement>("#done-select");
 
-let mapping: Mapping = { title: "", status: "", due: "" };
+let mapping: Mapping = { title: "", start: "", end: "", done: "" };
 let db: DatabaseInfo | null = null;
 
 function setStatus(text: string, kind: "ok" | "error" | "muted") {
@@ -23,10 +22,11 @@ function setStatus(text: string, kind: "ok" | "error" | "muted") {
   statusEl.dataset.kind = kind;
 }
 
-function fillSelect(select: SelectLike, properties: PropInfo[], current: string) {
+/** Fills a <select> with "none" plus the given properties, keeping `current` when it is still offered. */
+function fillSelect(select: HTMLSelectElement, properties: PropInfo[], current: string, emptyHint: string) {
   const none = document.createElement("option");
   none.value = "";
-  none.textContent = say().none;
+  none.textContent = properties.length ? say().none : emptyHint;
   const options = properties.map((property) => {
     const option = document.createElement("option");
     option.value = property.name;
@@ -34,7 +34,7 @@ function fillSelect(select: SelectLike, properties: PropInfo[], current: string)
     return option;
   });
   select.replaceChildren(none, ...options);
-  select.value = current;
+  select.value = properties.some((property) => property.name === current) ? current : "";
 }
 
 function renderMapping() {
@@ -43,11 +43,15 @@ function renderMapping() {
     return;
   }
   mappingEl.hidden = false;
+  const s = say();
   const titleProperty = db.properties.find((property) => property.type === "title");
   if (titleProperty) mapping.title = titleProperty.name;
-  titleValue.textContent = titleProperty ? titleProperty.name : "";
-  fillSelect(statusSelect, db.properties.filter((property) => property.type === "select" || property.type === "status"), mapping.status);
-  fillSelect(dueSelect, db.properties.filter((property) => property.type === "date"), mapping.due);
+  titleValue.textContent = titleProperty ? titleProperty.name : s.autoDetected;
+  const dateProps = db.properties.filter((property) => property.type === "date");
+  const checkboxProps = db.properties.filter((property) => property.type === "checkbox");
+  fillSelect(startSelect, dateProps, mapping.start, s.noDateProp);
+  fillSelect(endSelect, dateProps, mapping.end, s.noDateProp);
+  fillSelect(doneSelect, checkboxProps, mapping.done, s.noCheckboxProp);
 }
 
 function applyLabels() {
@@ -58,9 +62,10 @@ function applyLabels() {
   $("#database-label").textContent = s.databaseLabel;
   $("#database-hint").textContent = s.databaseHint;
   $("#mapping-title").textContent = s.mappingTitle;
-  $("#title-label").textContent = s.titleProp;
-  $("#status-label").textContent = s.statusProp;
-  $("#due-label").textContent = s.dueProp;
+  $("#fields-title-label").textContent = s.titleField;
+  $("#start-label").textContent = s.startField;
+  $("#end-label").textContent = s.endField;
+  $("#done-label").textContent = s.doneField;
   testBtn.textContent = s.test;
   if (db) renderMapping();
 }
@@ -111,12 +116,16 @@ async function load() {
 }
 
 testBtn.addEventListener("click", () => void test());
-statusSelect.addEventListener("change", () => {
-  mapping.status = statusSelect.value;
+startSelect.addEventListener("change", () => {
+  mapping.start = startSelect.value;
   void saveMapping(mapping);
 });
-dueSelect.addEventListener("change", () => {
-  mapping.due = dueSelect.value;
+endSelect.addEventListener("change", () => {
+  mapping.end = endSelect.value;
+  void saveMapping(mapping);
+});
+doneSelect.addEventListener("change", () => {
+  mapping.done = doneSelect.value;
   void saveMapping(mapping);
 });
 tokenInput.addEventListener("change", () => void nt.storage.set("token", tokenInput.value.trim()));
