@@ -49,7 +49,7 @@ function renderMapping() {
   titleValue.textContent = titleProperty ? titleProperty.name : s.autoDetected;
   const dateProps = db.properties.filter((property) => property.type === "date");
   const folderProps = db.properties.filter((property) =>
-    ["select", "status", "rich_text", "multi_select"].includes(property.type),
+    ["select", "status", "rich_text", "multi_select", "relation"].includes(property.type),
   );
   const checkboxProps = db.properties.filter((property) => property.type === "checkbox");
   fillSelect(timeSelect, dateProps, mapping.time, s.noDateProp);

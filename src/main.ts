@@ -166,7 +166,9 @@ async function importPages(toImport: NotionPage[]) {
   // Pages may name folders that don't exist here yet; plan to create them first, then the tasks.
   const data = await nt.data();
   const { ops: folderOps, lookup } = planFolders(fresh.map((page) => page.folder), data.folders, () => nt.id());
-  const ops: PluginOp[] = [...folderOps];
+  // Create the folders first, so the tasks' folder ids always point at folders that already exist.
+  if (folderOps.length > 0) await nt.apply(folderOps);
+  const ops: PluginOp[] = [];
   const created: Array<[string, string]> = [];
   for (const page of fresh) {
     const id = nt.id();

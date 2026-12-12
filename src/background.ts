@@ -118,7 +118,9 @@ async function pull() {
       nextLedger[page.id] = id;
       created.push([page.id, id]);
     }
-    await nt.apply([...folderOps, ...updates, ...creates]);
+    // Create the folders first, so the tasks' folder ids always point at folders that already exist.
+    if (folderOps.length > 0) await nt.apply(folderOps);
+    if (updates.length > 0 || creates.length > 0) await nt.apply([...updates, ...creates]);
     if (created.length > 0) {
       await nt.storage.set("imported", nextLedger);
       const badges: Record<string, Badge> = {};

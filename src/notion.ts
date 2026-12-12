@@ -39,6 +39,8 @@ export interface NotionPage {
   end: string;
   /** The text of the mapped folder property: the NextTodo folder's name. Empty when unset. */
   folder: string;
+  /** When the folder property is a relation, the related page ids to resolve into a name. */
+  folderRefs?: string[];
   done: boolean;
 }
 
@@ -81,7 +83,7 @@ const TEXT = {
     none: "不使用",
     needTokenDb: "请先填写集成令牌和数据库",
     noDateProp: "该数据库没有日期字段",
-    noFolderProp: "该数据库没有可作文件夹的字段（选择、状态或文本）",
+    noFolderProp: "该数据库没有可作文件夹的字段（选择、状态、文本或关联）",
     noCheckboxProp: "该数据库没有勾选（Checkbox）字段",
     shareHint: "记得在 Notion 里把这个数据库共享给该集成，否则读不到内容",
   },
@@ -122,7 +124,7 @@ const TEXT = {
     none: "Not used",
     needTokenDb: "Fill in the integration token and database first",
     noDateProp: "This database has no date field",
-    noFolderProp: "This database has no field usable as a folder (select, status or text)",
+    noFolderProp: "This database has no field usable as a folder (select, status, text or relation)",
     noCheckboxProp: "This database has no Checkbox field",
     shareHint: "Remember to share the database with this integration in Notion, or it can't read it",
   },
@@ -237,6 +239,7 @@ interface RawProperty {
   select?: { name?: string } | null;
   status?: { name?: string } | null;
   multi_select?: Array<{ name?: string }>;
+  relation?: Array<{ id?: string }>;
   date?: { start?: string | null; end?: string | null } | null;
   checkbox?: boolean;
 }
@@ -291,11 +294,46 @@ function toPage(page: RawPage, mapping: Mapping): NotionPage {
   const timeProperty = mapping.time ? props[mapping.time] : undefined;
   if (timeProperty?.date?.start) start = timeProperty.date.start;
   if (timeProperty?.date?.end) end = timeProperty.date.end;
-  const folder = mapping.folder ? propertyText(props[mapping.folder]).trim() : "";
+  let folder = "";
+  let folderRefs: string[] | undefined;
+  const folderProperty = mapping.folder ? props[mapping.folder] : undefined;
+  if (folderProperty) {
+    if (folderProperty.type === "relation") {
+      // A folder named by a relation to another database: kept as ids, resolved to names later.
+      const ids = (folderProperty.relation ?? []).map((item) => item.id ?? "").filter(Boolean);
+      if (ids.length > 0) folderRefs = ids;
+    } else {
+      folder = propertyText(folderProperty).trim();
+    }
+  }
   let done = false;
   const doneProperty = mapping.done ? props[mapping.done] : undefined;
   if (doneProperty && doneProperty.type === "checkbox") done = doneProperty.checkbox === true;
-  return { id: page.id, url: page.url ?? "", title, start, end, folder, done };
+  return { id: page.id, url: page.url ?? "", title, start, end, folder, folderRefs, done };
+}
+
+/** The titles of some pages by id, for a folder named by a relation. Missing or unreadable ones are left out. */
+async function resolvePageTitles(token: string, ids: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  await Promise.all(
+    ids.map(async (id) => {
+      try {
+        const page = await notionFetch<RawPage>(`/pages/${id}`, token);
+        for (const property of Object.values(page.properties ?? {})) {
+          if (property.type === "title" && property.title) {
+            const title = richText(property.title);
+            if (title) {
+              out.set(id, title);
+              break;
+            }
+          }
+        }
+      } catch {
+        // Not shared with the integration, or gone: leave it out.
+      }
+    }),
+  );
+  return out;
 }
 
 /** A page of the database's rows, with a cursor for the next when there are more. */
@@ -311,8 +349,26 @@ export async function queryDatabase(
     method: "POST",
     body: JSON.stringify(body),
   });
+  const pages = (data.results ?? []).map((page) => toPage(page, mapping));
+  // A folder named by a relation: fetch the related pages' titles and use the first name found.
+  const refIds = new Set<string>();
+  for (const page of pages) for (const ref of page.folderRefs ?? []) refIds.add(ref);
+  if (refIds.size > 0) {
+    const titles = await resolvePageTitles(token, [...refIds]);
+    for (const page of pages) {
+      if (!page.folder && page.folderRefs) {
+        for (const ref of page.folderRefs) {
+          const name = titles.get(ref);
+          if (name) {
+            page.folder = name;
+            break;
+          }
+        }
+      }
+    }
+  }
   return {
-    pages: (data.results ?? []).map((page) => toPage(page, mapping)),
+    pages,
     hasMore: data.has_more === true,
     nextCursor: data.next_cursor ?? null,
   };
@@ -339,13 +395,21 @@ export async function patchPageProperties(token: string, pageId: string, propert
 }
 
 
-/** The `task.create` op for a Notion page: its title, start and due (from the time range), folder and link. */
+/** The `task.create` op for a Notion page: its title, start (with a reminder at the start) and due (from the
+ * time range), folder and link. */
 export function createTaskOp(page: NotionPage, fallbackTitle: string, id: string, folderId?: string): PluginOp {
   const op: PluginOp = { op: "task.create", id, title: page.title || fallbackTitle };
   const start = splitDateTime(page.start);
   if (start.date) {
     op.start = start.date;
-    if (start.time) op.start_time = start.time;
+    if (start.time) {
+      op.start_time = start.time;
+      // A start reminder at the start time: "提前 0 分钟" is "开始时", and it follows the start.
+      op.start_reminders = [{ before: 0 }];
+    } else {
+      // A date-only start has no time; remind at the start of that day.
+      op.start_reminders = [{ days: 0, time: "00:00" }];
+    }
   }
   const end = splitDateTime(page.end);
   if (end.date) op.due = end.time ? { date: end.date, time: end.time } : { date: end.date };
