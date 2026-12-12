@@ -2,7 +2,7 @@
 // plugin's background; finished ones are folded away below.
 import "./style.css";
 import type { Badge, PluginOp } from "@nexttodo/plugin";
-import { chooseFolder, createTaskOp, folderKey, formatDateTime, getDatabase, planFolders, queryDatabase, readConfig, saveMapping, say, suggestMapping, type DatabaseInfo, type Mapping, type NotionPage } from "./notion";
+import { createTaskOp, folderKey, formatDateTime, getDatabase, planFolders, queryDatabase, readConfig, saveMapping, say, suggestMapping, type DatabaseInfo, type Mapping, type NotionPage } from "./notion";
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 
@@ -165,14 +165,8 @@ async function importPages(toImport: NotionPage[]) {
   }
   // Pages may name folders that don't exist here yet; plan to create them first, then the tasks.
   const data = await nt.data();
-  const existingFolders = new Set(data.folders.map((folder) => folderKey(folder.name)));
-  const folderOfPage = new Map<string, string>();
   const names: string[] = [];
-  for (const page of fresh) {
-    const chosen = chooseFolder(page.folders, existingFolders);
-    folderOfPage.set(page.id, chosen);
-    if (chosen.trim()) names.push(chosen);
-  }
+  for (const page of fresh) if (page.folder.trim()) names.push(page.folder);
   const { ops: folderOps, lookup } = planFolders(names, data.folders, () => nt.id());
   // Create the folders first, so the tasks' folder ids always point at folders that already exist.
   if (folderOps.length > 0) await nt.apply(folderOps);
@@ -180,8 +174,7 @@ async function importPages(toImport: NotionPage[]) {
   const created: Array<[string, string]> = [];
   for (const page of fresh) {
     const id = nt.id();
-    const chosen = folderOfPage.get(page.id) ?? "";
-    const folderId = chosen.trim() ? lookup.get(folderKey(chosen)) : undefined;
+    const folderId = page.folder.trim() ? lookup.get(folderKey(page.folder)) : undefined;
     ops.push(createTaskOp(page, s.untitled, id, folderId));
     created.push([page.id, id]);
   }

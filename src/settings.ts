@@ -48,8 +48,9 @@ function renderMapping() {
   if (titleProperty) mapping.title = titleProperty.name;
   titleValue.textContent = titleProperty ? titleProperty.name : s.autoDetected;
   const dateProps = db.properties.filter((property) => property.type === "date");
+  // Folder is a single-select by design, so a multi-select property is not offered here.
   const folderProps = db.properties.filter((property) =>
-    ["select", "status", "rich_text", "multi_select", "relation"].includes(property.type),
+    ["select", "status", "rich_text", "relation"].includes(property.type),
   );
   const checkboxProps = db.properties.filter((property) => property.type === "checkbox");
   fillSelect(timeSelect, dateProps, mapping.time, s.noDateProp);

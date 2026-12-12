@@ -37,10 +37,10 @@ export interface NotionPage {
   start: string;
   /** The `end` of the mapped time property (the due): `YYYY-MM-DD` or a full ISO datetime. Empty when unset. */
   end: string;
-  /** Candidate NextTodo folder names from the folder property: a multi-select may give several. */
-  folders: string[];
-  /** When the folder property is a relation, the related page ids to resolve into names. */
-  folderRefs?: string[];
+  /** The folder name from the mapped folder property (single-select). Empty when unset. */
+  folder: string;
+  /** When the folder property is a relation, the related page id to resolve into a name. */
+  folderRef?: string;
   done: boolean;
 }
 
@@ -173,20 +173,15 @@ export function suggestMapping(db: DatabaseInfo, current: Mapping): Mapping {
     if (time && time.type === "date") next.time = time.name;
   }
   if (!next.folder) {
-    const folder = byName(["文件夹", "Folder", "分类", "Category"]) ?? byType(["select", "multi_select", "status", "relation", "rich_text"]);
-    if (folder && ["select", "multi_select", "status", "relation", "rich_text"].includes(folder.type)) next.folder = folder.name;
+    // Folder is a single-select by design: accept select/status/rich text/relation, never a multi-select.
+    const folder = byName(["文件夹", "Folder", "分类", "Category"]) ?? byType(["select", "status", "rich_text", "relation"]);
+    if (folder && ["select", "status", "rich_text", "relation"].includes(folder.type)) next.folder = folder.name;
   }
   if (!next.done) {
     const done = byName(["Done", "完成", "是否完成", "已完成"]) ?? byType(["checkbox"]);
     if (done && done.type === "checkbox") next.done = done.name;
   }
   return next;
-}
-
-/** The folder to use from a page's candidates: the first that already exists here, else the first given. */
-export function chooseFolder(candidates: string[], existing: Set<string>): string {
-  for (const name of candidates) if (existing.has(folderKey(name))) return name;
-  return candidates[0] ?? "";
 }
 
 /** A database's 32-character id from what the user pasted: a plain id, a dashed UUID, or a page link. */
@@ -287,26 +282,23 @@ interface RawQuery {
 
 const richText = (parts?: RichText[]): string => (parts ?? []).map((p) => p.plain_text ?? "").join("");
 
-/** The folder names a property carries: a select/status/rich text/title gives one, a multi-select gives all. */
-function folderNames(property: RawProperty | undefined): string[] {
-  if (!property) return [];
+/** The folder name a property carries. Single-select by design (select/status/rich text/title). */
+function folderName(property: RawProperty | undefined): string {
+  if (!property) return "";
   switch (property.type) {
     case "select":
-      return property.select?.name ? [property.select.name] : [];
+      return property.select?.name ?? "";
     case "status":
-      return property.status?.name ? [property.status.name] : [];
+      return property.status?.name ?? "";
+    case "rich_text":
+      return richText(property.rich_text).trim();
+    case "title":
+      return richText(property.title).trim();
     case "multi_select":
-      return (property.multi_select ?? []).map((option) => option.name ?? "").filter(Boolean);
-    case "rich_text": {
-      const text = richText(property.rich_text).trim();
-      return text ? [text] : [];
-    }
-    case "title": {
-      const text = richText(property.title).trim();
-      return text ? [text] : [];
-    }
+      // Legacy only: a multi-select not yet switched to single-select; take its first name.
+      return (property.multi_select ?? []).map((option) => option.name ?? "").find(Boolean) ?? "";
     default:
-      return [];
+      return "";
   }
 }
 
@@ -329,22 +321,21 @@ function toPage(page: RawPage, mapping: Mapping): NotionPage {
   const timeProperty = mapping.time ? props[mapping.time] : undefined;
   if (timeProperty?.date?.start) start = timeProperty.date.start;
   if (timeProperty?.date?.end) end = timeProperty.date.end;
-  let folders: string[] = [];
-  let folderRefs: string[] | undefined;
+  let folder = "";
+  let folderRef: string | undefined;
   const folderProperty = mapping.folder ? props[mapping.folder] : undefined;
   if (folderProperty) {
     if (folderProperty.type === "relation") {
-      // A folder named by a relation to another database: kept as ids, resolved to names later.
-      const ids = (folderProperty.relation ?? []).map((item) => item.id ?? "").filter(Boolean);
-      if (ids.length > 0) folderRefs = ids;
+      // A folder named by a relation to another database: kept as one id, resolved to a name later.
+      folderRef = (folderProperty.relation ?? []).map((item) => item.id ?? "").find(Boolean);
     } else {
-      folders = folderNames(folderProperty);
+      folder = folderName(folderProperty);
     }
   }
   let done = false;
   const doneProperty = mapping.done ? props[mapping.done] : undefined;
   if (doneProperty && doneProperty.type === "checkbox") done = doneProperty.checkbox === true;
-  return { id: page.id, url: page.url ?? "", title, start, end, folders, folderRefs, done };
+  return { id: page.id, url: page.url ?? "", title, start, end, folder, folderRef, done };
 }
 
 /** The titles of some pages by id, for a folder named by a relation. Missing or unreadable ones are left out. */
@@ -387,13 +378,11 @@ export async function queryDatabase(
   const pages = (data.results ?? []).map((page) => toPage(page, mapping));
   // A folder named by a relation: fetch the related pages' titles and use the first name found.
   const refIds = new Set<string>();
-  for (const page of pages) for (const ref of page.folderRefs ?? []) refIds.add(ref);
+  for (const page of pages) if (page.folderRef) refIds.add(page.folderRef);
   if (refIds.size > 0) {
     const titles = await resolvePageTitles(token, [...refIds]);
     for (const page of pages) {
-      if (page.folders.length === 0 && page.folderRefs) {
-        page.folders = page.folderRefs.map((ref) => titles.get(ref) ?? "").filter(Boolean);
-      }
+      if (!page.folder && page.folderRef) page.folder = titles.get(page.folderRef) ?? "";
     }
   }
   return {

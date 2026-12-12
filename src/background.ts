@@ -3,7 +3,7 @@
 //   an imported task's start/due follows its Notion page when it is changed there.
 // - Push: editing a task's start/due here writes it to Notion; completing a task ticks Notion's checkbox.
 import type { Badge, PluginOp, Task } from "@nexttodo/plugin";
-import { chooseFolder, createTaskOp, folderKey, getDatabase, patchPageProperties, planFolders, queryDatabase, readConfig, saveMapping, say, splitDateTime, suggestMapping, toNotionDate, type Mapping, type NotionPage } from "./notion";
+import { createTaskOp, folderKey, getDatabase, patchPageProperties, planFolders, queryDatabase, readConfig, saveMapping, say, splitDateTime, suggestMapping, toNotionDate, type Mapping, type NotionPage } from "./notion";
 
 const INTERVAL = 120_000;
 
@@ -103,12 +103,10 @@ async function pull() {
     const byId = new Map(data.tasks.map((task) => [task.id, task] as const));
     const ledger = await readLedger();
     const nextLedger: Record<string, string> = { ...ledger };
-    const existingFolders = new Set(data.folders.map((folder) => folderKey(folder.name)));
-
     const updates: PluginOp[] = [];
     const toCreate: NotionPage[] = [];
     // Imported tasks still sitting at the root, to adopt into the Notion folder once it is known.
-    const toRefile: Array<{ task: Task; candidates: string[] }> = [];
+    const toRefile: Array<{ task: Task; folder: string }> = [];
     for (const page of pages) {
       const existing = ledger[page.id];
       if (existing) {
@@ -116,42 +114,32 @@ async function pull() {
         if (!task) continue;
         const op = pullTimes(task, page, config.mapping);
         if (op) updates.push(op);
-        if (config.mapping.folder && task.folder_id == null) toRefile.push({ task, candidates: page.folders });
+        if (config.mapping.folder && task.folder_id == null && page.folder) toRefile.push({ task, folder: page.folder });
       } else if (!page.done) {
         toCreate.push(page);
       }
     }
     if (updates.length === 0 && toCreate.length === 0 && toRefile.length === 0) return;
 
-    // Decide each item's target folder, then create any missing folders before the tasks reference them.
-    const folderOfPage = new Map<string, string>();
-    const folderOfTask = new Map<string, string>();
+    // Create any missing folders before the tasks reference them (one folder per task, single-select).
     const names: string[] = [];
-    for (const page of toCreate) {
-      const chosen = chooseFolder(page.folders, existingFolders);
-      folderOfPage.set(page.id, chosen);
-      if (chosen.trim()) names.push(chosen);
-    }
-    for (const item of toRefile) {
-      const chosen = chooseFolder(item.candidates, existingFolders);
-      folderOfTask.set(item.task.id, chosen);
-      if (chosen.trim()) names.push(chosen);
-    }
+    for (const page of toCreate) if (page.folder.trim()) names.push(page.folder);
+    for (const item of toRefile) if (item.folder.trim()) names.push(item.folder);
     const { ops: folderOps, lookup } = planFolders(names, data.folders, () => nt.id());
-    const folderIdFor = (chosen: string): string | undefined =>
-      chosen.trim() ? lookup.get(folderKey(chosen)) : undefined;
+    const folderIdFor = (name: string): string | undefined =>
+      name.trim() ? lookup.get(folderKey(name)) : undefined;
 
     const creates: PluginOp[] = [];
     const created: Array<[string, string]> = [];
     for (const page of toCreate) {
       const id = nt.id();
-      creates.push(createTaskOp(page, say().untitled, id, folderIdFor(folderOfPage.get(page.id) ?? "")));
+      creates.push(createTaskOp(page, say().untitled, id, folderIdFor(page.folder)));
       nextLedger[page.id] = id;
       created.push([page.id, id]);
     }
     // Adopt already-imported root tasks into their Notion folder (only when they have none, so manual moves stick).
     for (const item of toRefile) {
-      const folderId = folderIdFor(folderOfTask.get(item.task.id) ?? "");
+      const folderId = folderIdFor(item.folder);
       if (folderId) updates.push({ op: "task.update", id: item.task.id, folder_id: folderId });
     }
 
